@@ -19,9 +19,148 @@ const typeLabels = {
   text: "文字",
 };
 
+const dbName = "UploadHubLocalStore";
+const storeName = "items";
+
 let currentType = "image";
 let items = [];
 let editingId = null;
+let db = null;
+let objectUrls = [];
+
+function openDatabase() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(dbName, 1);
+
+    request.onupgradeneeded = () => {
+      const database = request.result;
+      if (!database.objectStoreNames.contains(storeName)) {
+        database.createObjectStore(storeName, { keyPath: "id" });
+      }
+    };
+
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+function readSavedItems() {
+  if (!db) {
+    return Promise.resolve([]);
+  }
+
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(storeName, "readonly");
+    const request = transaction.objectStore(storeName).getAll();
+
+    request.onsuccess = () => resolve(request.result.sort((a, b) => a.createdAt - b.createdAt));
+    request.onerror = () => reject(request.error);
+  });
+}
+
+function saveItem(item) {
+  if (!db) {
+    return Promise.resolve();
+  }
+
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(storeName, "readwrite");
+    transaction.objectStore(storeName).put(item);
+    transaction.oncomplete = resolve;
+    transaction.onerror = () => reject(transaction.error);
+  });
+}
+
+function deleteSavedItem(id) {
+  if (!db) {
+    return Promise.resolve();
+  }
+
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(storeName, "readwrite");
+    transaction.objectStore(storeName).delete(id);
+    transaction.oncomplete = resolve;
+    transaction.onerror = () => reject(transaction.error);
+  });
+}
+
+function clearSavedItems() {
+  if (!db) {
+    return Promise.resolve();
+  }
+
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(storeName, "readwrite");
+    transaction.objectStore(storeName).clear();
+    transaction.oncomplete = resolve;
+    transaction.onerror = () => reject(transaction.error);
+  });
+}
+
+function createPreviewUrl(file) {
+  if (!file) {
+    return "";
+  }
+
+  const url = URL.createObjectURL(file);
+  objectUrls.push(url);
+  return url;
+}
+
+function revokePreviewUrls() {
+  objectUrls.forEach((url) => URL.revokeObjectURL(url));
+  objectUrls = [];
+}
+
+function renderApp() {
+  renderNav();
+  renderContent();
+  updateActiveNav();
+}
+
+function createMediaItem({ id, type, title, file, createdAt }) {
+  return {
+    id,
+    type,
+    title,
+    file,
+    fileName: file.name,
+    fileType: file.type,
+    createdAt,
+  };
+}
+
+function createTextItem({ id, title, text, createdAt }) {
+  return {
+    id,
+    type: "text",
+    title,
+    text,
+    createdAt,
+  };
+}
+
+async function persistChange(action) {
+  try {
+    await action();
+    return true;
+  } catch (error) {
+    console.error("本地保存失败：", error);
+    alert("本地保存失败，可能是浏览器存储空间不足。请删除一些内容后再试。");
+    return false;
+  }
+}
+
+async function initializeApp() {
+  try {
+    db = await openDatabase();
+    items = await readSavedItems();
+  } catch (error) {
+    console.error("本地保存初始化失败：", error);
+  }
+
+  renderApp();
+}
 
 function setType(type) {
   currentType = type;
@@ -82,6 +221,7 @@ function renderNav() {
 }
 
 function renderContent() {
+  revokePreviewUrls();
   contentGrid.innerHTML = "";
   emptyState.classList.toggle("hidden", items.length > 0);
 
@@ -121,14 +261,14 @@ function renderContent() {
 
     if (item.type === "image") {
       const image = document.createElement("img");
-      image.src = item.source;
+      image.src = createPreviewUrl(item.file);
       image.alt = item.title;
       body.appendChild(image);
     }
 
     if (item.type === "video") {
       const video = document.createElement("video");
-      video.src = item.source;
+      video.src = createPreviewUrl(item.file);
       video.controls = true;
       video.preload = "metadata";
       body.appendChild(video);
@@ -179,7 +319,7 @@ tabs.forEach((tab) => {
   tab.addEventListener("click", () => setType(tab.dataset.type));
 });
 
-form.addEventListener("submit", (event) => {
+form.addEventListener("submit", async (event) => {
   event.preventDefault();
 
   const title = titleInput.value.trim() || createDefaultTitle(currentType);
@@ -204,21 +344,27 @@ form.addEventListener("submit", (event) => {
     } else {
       const file = fileInput.files[0];
       if (file) {
-        URL.revokeObjectURL(item.source);
-        updatedItem.source = URL.createObjectURL(file);
+        updatedItem.file = file;
+        updatedItem.fileName = file.name;
+        updatedItem.fileType = file.type;
       }
     }
 
-    items = items.map((entry, index) => (index === itemIndex ? updatedItem : entry));
     const targetId = editingId;
+    const saved = await persistChange(() => saveItem(updatedItem));
+    if (!saved) {
+      return;
+    }
+    items = items.map((entry, index) => (index === itemIndex ? updatedItem : entry));
     resetFormMode();
-    renderNav();
-    renderContent();
+    renderApp();
     document.getElementById(targetId).scrollIntoView({ behavior: "smooth", block: "start" });
     return;
   }
 
   const id = `content-${Date.now()}`;
+  const createdAt = Date.now();
+  let newItem = null;
 
   if (currentType === "text") {
     const text = textInput.value.trim();
@@ -226,19 +372,24 @@ form.addEventListener("submit", (event) => {
       textInput.focus();
       return;
     }
-    items = [...items, { id, type: currentType, title, text }];
+    newItem = createTextItem({ id, title, text, createdAt });
   } else {
     const file = fileInput.files[0];
     if (!file) {
       fileInput.focus();
       return;
     }
-    items = [...items, { id, type: currentType, title, source: URL.createObjectURL(file) }];
+    newItem = createMediaItem({ id, type: currentType, title, file, createdAt });
   }
 
+  items = [...items, newItem];
+  const saved = await persistChange(() => saveItem(newItem));
+  if (!saved) {
+    items = items.filter((item) => item.id !== newItem.id);
+    return;
+  }
   resetFormMode();
-  renderNav();
-  renderContent();
+  renderApp();
   document.getElementById(id).scrollIntoView({ behavior: "smooth", block: "start" });
 });
 
@@ -246,17 +397,15 @@ cancelEditButton.addEventListener("click", () => {
   resetFormMode();
 });
 
-clearButton.addEventListener("click", () => {
-  items.forEach((item) => {
-    if (item.source) {
-      URL.revokeObjectURL(item.source);
-    }
-  });
+clearButton.addEventListener("click", async () => {
+  const saved = await persistChange(clearSavedItems);
+  if (!saved) {
+    return;
+  }
   items = [];
+  revokePreviewUrls();
   resetFormMode();
-  renderNav();
-  renderContent();
-  updateActiveNav();
+  renderApp();
 });
 
 navList.addEventListener("click", (event) => {
@@ -268,7 +417,7 @@ navList.addEventListener("click", (event) => {
   startEdit(button.dataset.id);
 });
 
-contentGrid.addEventListener("click", (event) => {
+contentGrid.addEventListener("click", async (event) => {
   const editButton = event.target.closest(".edit-button");
   if (editButton) {
     startEdit(editButton.dataset.id);
@@ -280,21 +429,18 @@ contentGrid.addEventListener("click", (event) => {
     return;
   }
 
-  const item = items.find((entry) => entry.id === deleteButton.dataset.id);
-  if (item?.source) {
-    URL.revokeObjectURL(item.source);
-  }
-
   if (editingId === deleteButton.dataset.id) {
     resetFormMode();
   }
 
+  const saved = await persistChange(() => deleteSavedItem(deleteButton.dataset.id));
+  if (!saved) {
+    return;
+  }
   items = items.filter((entry) => entry.id !== deleteButton.dataset.id);
-  renderNav();
-  renderContent();
-  updateActiveNav();
+  renderApp();
 });
 
 window.addEventListener("scroll", updateActiveNav, { passive: true });
-renderNav();
-renderContent();
+window.addEventListener("beforeunload", revokePreviewUrls);
+initializeApp();
