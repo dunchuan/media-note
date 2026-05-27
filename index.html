@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>内容上传导航台</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <aside class="sidebar">
+      <div class="brand">
+        <span class="brand-mark">U</span>
+        <div>
+          <h1>内容上传导航台</h1>
+          <p>图片、视频、文字统一整理</p>
+        </div>
+      </div>
+
+      <nav class="content-nav" aria-label="上传内容导航">
+        <div class="nav-heading">上传内容</div>
+        <a class="nav-link active" href="#upload-panel">上传面板</a>
+        <div id="navList" class="nav-list"></div>
+      </nav>
+    </aside>
+
+    <main class="workspace">
+      <section id="upload-panel" class="upload-panel">
+        <div class="panel-copy">
+          <p class="eyebrow">个人素材库</p>
+          <h2>上传图片、视频或文字，导航栏会自动定位每一条内容。</h2>
+        </div>
+
+        <form id="uploadForm" class="upload-form">
+          <label>
+            <span>内容标题</span>
+            <input id="titleInput" type="text" placeholder="例如：产品演示、会议照片、灵感笔记" maxlength="60" />
+          </label>
+
+          <div class="type-tabs" role="tablist" aria-label="内容类型">
+            <button class="type-tab active" type="button" data-type="image">图片</button>
+            <button class="type-tab" type="button" data-type="video">视频</button>
+            <button class="type-tab" type="button" data-type="text">文字</button>
+          </div>
+
+          <label id="fileControl" class="file-control">
+            <span>选择文件</span>
+            <input id="fileInput" type="file" accept="image/*" />
+            <small id="fileHint" class="field-hint hidden">不选择新文件时，将保留原文件。</small>
+          </label>
+
+          <label id="textControl" class="text-control hidden">
+            <span>文字内容</span>
+            <textarea id="textInput" placeholder="写下想保存的文字内容"></textarea>
+          </label>
+
+          <div class="form-actions">
+            <button id="submitButton" class="submit-button" type="submit">添加到页面</button>
+            <button id="cancelEditButton" class="ghost-button hidden" type="button">取消修改</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="library-section" aria-labelledby="libraryTitle">
+        <div class="section-head">
+          <div>
+            <p class="eyebrow">内容区</p>
+            <h2 id="libraryTitle">已上传内容</h2>
+          </div>
+          <button id="clearButton" class="ghost-button" type="button">清空</button>
+        </div>
+
+        <div id="emptyState" class="empty-state">
+          <strong>还没有内容</strong>
+          <span>上传后会在这里生成预览，并同步出现在左侧导航栏。</span>
+        </div>
+
+        <div id="contentGrid" class="content-grid" aria-live="polite"></div>
+      </section>
+    </main>
+
+    <script src="app.js"></script>
+  </body>
+</html>
